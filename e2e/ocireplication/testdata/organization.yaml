@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 SAP SE or an SAP affiliate company and Greenhouse contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Cluster Scoped Resource
+apiVersion: greenhouse.sap/v1alpha1
+kind: Organization
+metadata:
+  name: oci-replication-e2e
+spec:
+  description: e2e organization for OCI replication tests
+  displayName: OCIReplicationE2E
+  mappedOrgAdminIdPGroup: TEST_ORG_ADMIN
+  configMapRef: "oci-replication-config"
