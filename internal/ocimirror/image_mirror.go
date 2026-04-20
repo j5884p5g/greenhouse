@@ -195,10 +195,14 @@ func (m *ImageMirror) buildMirroredOCIRef(imageRef string) string {
 // triggerReplication fetches the manifest for the given ref to warm the pull-through cache.
 func (m *ImageMirror) triggerReplication(ctx context.Context, ref string, extraOpts ...crane.Option) ([]byte, error) {
 	log.FromContext(ctx).V(1).Info("triggering replication", "ref", ref)
-	opts := append([]crane.Option{
+	opts := []crane.Option{
 		crane.WithAuth(m.auth),
 		crane.WithPlatform(&v1.Platform{OS: "linux", Architecture: "amd64"}),
-	}, extraOpts...)
+	}
+	if m.config.Insecure {
+		opts = append(opts, crane.Insecure)
+	}
+	opts = append(opts, extraOpts...)
 	manifest, err := m.manifestFetcher(ref, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch manifest for %s: %w", ref, err)

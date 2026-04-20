@@ -22,6 +22,7 @@ const registryMirrorConfigKey = "containerRegistryConfig"
 // RegistryMirrorConfig represents the registry mirror configuration structure.
 type RegistryMirrorConfig struct {
 	PrimaryMirror   string                    `yaml:"primaryMirror"`
+	Insecure        bool                      `yaml:"insecure,omitempty"`
 	RegistryMirrors map[string]RegistryMirror `yaml:"registryMirrors"`
 	SecretName      string                    `yaml:"secretName,omitempty"`
 }

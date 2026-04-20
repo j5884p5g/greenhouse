@@ -312,6 +312,37 @@ registryMirrors:
 				Expect(config).To(BeNil())
 			})
 		})
+
+		Context("when config has insecure: true", func() {
+			BeforeEach(func() {
+				org := &greenhousev1alpha1.Organization{
+					ObjectMeta: metav1.ObjectMeta{Name: orgName},
+					Spec:       greenhousev1alpha1.OrganizationSpec{ConfigMapRef: "test-configmap"},
+				}
+				configMap := &corev1.ConfigMap{
+					ObjectMeta: metav1.ObjectMeta{Name: "test-configmap", Namespace: orgName},
+					Data: map[string]string{
+						registryMirrorConfigKey: `primaryMirror: "primary.registry.com"
+insecure: true
+registryMirrors:
+  ghcr.io:
+    baseDomain: "primary.registry.com"
+    subPath: "ghcr-mirror"`,
+					},
+				}
+				fakeClient = fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(org, configMap).
+					Build()
+			})
+
+			It("should parse the insecure flag", func() {
+				config, err := GetRegistryMirrorConfig(ctx, fakeClient, orgName)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(config).NotTo(BeNil())
+				Expect(config.Insecure).To(BeTrue())
+			})
+		})
 	})
 
 	Describe("validateRegistryMirrorConfig", func() {
