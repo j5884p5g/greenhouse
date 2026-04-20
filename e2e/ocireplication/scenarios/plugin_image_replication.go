@@ -120,7 +120,7 @@ func PluginImageReplicationFailure(ctx context.Context, adminClient client.Clien
 
 	DeferCleanup(func() {
 		By("restoring ConfigMap to valid primaryMirror")
-		_, _ = controllerutil.CreateOrUpdate(ctx, adminClient, mirrorCM, func() error {
+		_, err := controllerutil.CreateOrUpdate(ctx, adminClient, mirrorCM, func() error {
 			mirrorCM.Data = map[string]string{
 				"containerRegistryConfig": `primaryMirror: "registry:5000"
 insecure: true
@@ -131,6 +131,9 @@ registryMirrors:
 			}
 			return nil
 		})
+		if err != nil {
+			GinkgoLogr.Error(err, "failed to restore mirror ConfigMap - subsequent runs may fail")
+		}
 	})
 
 	By("breaking primaryMirror in ConfigMap to simulate unreachable registry")
