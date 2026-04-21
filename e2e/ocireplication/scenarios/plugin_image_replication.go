@@ -5,7 +5,6 @@ package scenarios
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -98,14 +97,11 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 		podList := &corev1.PodList{}
 		g.Expect(remoteClient.List(ctx, podList, client.InNamespace(env.TestNamespace))).To(Succeed())
 		g.Expect(podList.Items).NotTo(BeEmpty(), "pods should be running on remote cluster")
-		for _, pod := range podList.Items {
-			for _, c := range pod.Spec.Containers {
-				if strings.Contains(c.Image, "podinfo") {
-					g.Expect(c.Image).To(HavePrefix("registry:5000/greenhouse-ghcr-io-mirror/stefanprodan/podinfo"),
-						"PostRenderer should rewrite podinfo image to baseDomain/subPath/repo")
-				}
-			}
-		}
+		g.Expect(podList.Items).To(ContainElement(
+			HaveField("Spec.Containers", ContainElement(
+				HaveField("Image", HavePrefix("registry:5000/greenhouse-ghcr-io-mirror/stefanprodan/podinfo")),
+			)),
+		), "PostRenderer should rewrite podinfo image to baseDomain/subPath/repo")
 	}).WithTimeout(defaultTimeout).Should(Succeed())
 }
 
