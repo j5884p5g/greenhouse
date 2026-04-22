@@ -12,14 +12,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	greenhousev1alpha1 "github.com/cloudoperators/greenhouse/api/v1alpha1"
-	"github.com/cloudoperators/greenhouse/e2e/ocireplication/fixtures"
 	"github.com/cloudoperators/greenhouse/e2e/shared"
 	"github.com/cloudoperators/greenhouse/internal/test"
+	"github.com/cloudoperators/greenhouse/pkg/lifecycle"
 )
 
 // PDChartReplication verifies that the PluginDefinition controller replicates a Helm chart OCI artifact via the local ZOT mirror.
 func PDChartReplication(ctx context.Context, adminClient client.Client, env *shared.TestEnv) {
-	pd := fixtures.PrepareOCIPodInfoPluginDefinition("podinfo-chart-replication", env.TestNamespace)
+	pd := shared.PrepareOCIPodInfoPluginDefinition("podinfo-chart-replication", env.TestNamespace)
 
 	By("creating PluginDefinition with chart URL at ZOT mirror")
 	err := adminClient.Create(ctx, pd)
@@ -33,7 +33,7 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 		g.Expect(cond).NotTo(BeNil(), "OCIReplicationReady condition should be set")
 		g.Expect(cond.IsTrue()).To(BeTrue(), "chart replication should succeed")
 		g.Expect(cond.Reason).To(Equal(greenhousev1alpha1.OCIReplicationSucceededReason))
-	}).WithTimeout(defaultTimeout).Should(Succeed(), "ZOT should pull-through the podinfo chart from ghcr.io")
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed(), "ZOT should pull-through the podinfo chart from ghcr.io")
 
 	By("verifying LastSyncedArtifact is populated")
 	Eventually(func(g Gomega) {
@@ -45,7 +45,7 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 		g.Expect(artifact.Version).To(Equal("6.7.1"))
 		g.Expect(artifact.Digest).NotTo(BeEmpty(), "digest should be populated after successful replication")
 		g.Expect(artifact.ReplicationStatus).To(Equal(greenhousev1alpha1.ReplicationStatusReplicated))
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying HelmChartReady condition becomes True")
 	Eventually(func(g Gomega) {
@@ -53,13 +53,13 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 		cond := pd.Status.StatusConditions.GetConditionByType(greenhousev1alpha1.HelmChartReadyCondition)
 		g.Expect(cond).NotTo(BeNil())
 		g.Expect(cond.IsTrue()).To(BeTrue(), "Flux should fetch the chart from ZOT over HTTP")
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying PluginDefinition is Ready")
 	Eventually(func(g Gomega) {
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(pd), pd)).To(Succeed())
 		g.Expect(pd.Status.IsReadyTrue()).To(BeTrue())
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying chart replication is idempotent on re-reconciliation")
 	Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(pd), pd)).To(Succeed())
@@ -69,7 +69,7 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 	if ann == nil {
 		ann = make(map[string]string)
 	}
-	ann["greenhouse.sap/reconcile"] = time.Now().UTC().Format(time.RFC3339Nano)
+	ann[lifecycle.ReconcileAnnotation] = time.Now().UTC().Format(time.RFC3339Nano)
 	pd.SetAnnotations(ann)
 	Expect(adminClient.Update(ctx, pd)).To(Succeed())
 
@@ -81,12 +81,12 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 		artifact := pd.GetLastSyncedArtifact()
 		g.Expect(artifact).NotTo(BeNil())
 		g.Expect(artifact.Digest).To(Equal(originalDigest), "re-reconciliation must not change the replicated artifact digest")
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 }
 
 // PDChartReplicationFailure verifies that the PluginDefinition controller sets OCIReplicationFailed for a non-existent chart version.
 func PDChartReplicationFailure(ctx context.Context, adminClient client.Client, env *shared.TestEnv) {
-	pd := fixtures.PrepareOCIPodInfoPluginDefinition("podinfo-chart-failure", env.TestNamespace)
+	pd := shared.PrepareOCIPodInfoPluginDefinition("podinfo-chart-failure", env.TestNamespace)
 	pd.Spec.Version = "99.99.99"
 	pd.Spec.HelmChart.Version = "99.99.99"
 

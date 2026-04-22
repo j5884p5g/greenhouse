@@ -15,14 +15,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	greenhousev1alpha1 "github.com/cloudoperators/greenhouse/api/v1alpha1"
-	"github.com/cloudoperators/greenhouse/e2e/ocireplication/fixtures"
 	"github.com/cloudoperators/greenhouse/e2e/shared"
 	"github.com/cloudoperators/greenhouse/internal/test"
+	"github.com/cloudoperators/greenhouse/pkg/lifecycle"
 )
 
 // PluginImageReplication verifies that the Plugin controller pre-replicates container images via the local ZOT mirror before applying the HelmRelease.
 func PluginImageReplication(ctx context.Context, adminClient, remoteClient client.Client, env *shared.TestEnv, remoteClusterName string) {
-	pd := fixtures.PrepareOCIPodInfoPluginDefinition("podinfo-image-replication", env.TestNamespace)
+	pd := shared.PrepareOCIPodInfoPluginDefinition("podinfo-image-replication", env.TestNamespace)
 
 	By("creating PluginDefinition and waiting for chart replication")
 	err := adminClient.Create(ctx, pd)
@@ -35,7 +35,7 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 		g.Expect(cond).NotTo(BeNil())
 		g.Expect(cond.IsTrue()).To(BeTrue())
 		g.Expect(cond.Reason).To(Equal(greenhousev1alpha1.OCIReplicationSucceededReason))
-	}).WithTimeout(defaultTimeout).Should(Succeed(), "chart must be replicated before Plugin creation")
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed(), "chart must be replicated before Plugin creation")
 
 	By("creating Plugin targeting the remote cluster")
 	plugin := test.NewPlugin(ctx, "podinfo-image-replication", env.TestNamespace,
@@ -55,7 +55,7 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 			"Plugin controller should have replicated container images via ZOT")
 		g.Expect(plugin.Status.ImageReplication).To(ContainElement(ContainSubstring("ghcr.io/stefanprodan/podinfo")),
 			"imageReplication should record upstream ref, not the mirrored one")
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying HelmReleaseCreated condition is True with no ImageReplicationFailed reason")
 	Eventually(func(g Gomega) {
@@ -65,13 +65,13 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 		g.Expect(cond.IsTrue()).To(BeTrue())
 		g.Expect(cond.Reason).NotTo(Equal(greenhousev1alpha1.ImageReplicationFailedReason),
 			"HelmRelease creation must not be blocked by image replication failure")
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying Plugin is Ready")
 	Eventually(func(g Gomega) {
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(plugin), plugin)).To(Succeed())
 		g.Expect(plugin.Status.IsReadyTrue()).To(BeTrue())
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying image replication is idempotent on re-reconciliation")
 	Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(plugin), plugin)).To(Succeed())
@@ -81,7 +81,7 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 	if ann == nil {
 		ann = make(map[string]string)
 	}
-	ann["greenhouse.sap/reconcile"] = time.Now().UTC().Format(time.RFC3339Nano)
+	ann[lifecycle.ReconcileAnnotation] = time.Now().UTC().Format(time.RFC3339Nano)
 	plugin.SetAnnotations(ann)
 	Expect(adminClient.Update(ctx, plugin)).To(Succeed())
 
@@ -90,7 +90,7 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 		g.Expect(plugin.Status.IsReadyTrue()).To(BeTrue())
 		g.Expect(plugin.Status.ImageReplication).To(Equal(originalImageReplication),
 			"re-reconciliation must not change the image replication list")
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying PostRenderer rewrote container images to baseDomain on remote cluster")
 	Eventually(func(g Gomega) {
@@ -102,7 +102,7 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 				HaveField("Image", HavePrefix("registry:5000/greenhouse-ghcr-io-mirror/stefanprodan/podinfo")),
 			)),
 		), "PostRenderer should rewrite podinfo image to baseDomain/subPath/repo")
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 }
 
 // PluginImageReplicationFailure verifies that the Plugin controller sets HelmReleaseCreated=False with ImageReplicationFailed when the primaryMirror is unreachable.
@@ -146,7 +146,7 @@ registryMirrors:
 	})
 	Expect(err).ToNot(HaveOccurred())
 
-	pd := fixtures.PrepareOCIPodInfoPluginDefinition("podinfo-image-failure", env.TestNamespace)
+	pd := shared.PrepareOCIPodInfoPluginDefinition("podinfo-image-failure", env.TestNamespace)
 
 	By("creating PluginDefinition - registry:5000 does not match broken primaryMirror, replication not configured")
 	err = adminClient.Create(ctx, pd)
@@ -160,13 +160,13 @@ registryMirrors:
 		g.Expect(cond).NotTo(BeNil())
 		g.Expect(cond.IsTrue()).To(BeTrue())
 		g.Expect(cond.Reason).To(Equal(greenhousev1alpha1.OCIReplicationNotConfiguredReason))
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("waiting for PluginDefinition Ready - Flux fetches chart directly from registry:5000")
 	Eventually(func(g Gomega) {
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(pd), pd)).To(Succeed())
 		g.Expect(pd.Status.IsReadyTrue()).To(BeTrue())
-	}).WithTimeout(defaultTimeout).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	plugin := test.NewPlugin(ctx, "podinfo-image-failure", env.TestNamespace,
 		test.WithPluginDefinition(pd.Name),
