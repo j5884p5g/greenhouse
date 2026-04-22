@@ -17,14 +17,14 @@ import (
 	"github.com/cloudoperators/greenhouse/pkg/lifecycle"
 )
 
-// PDChartReplication verifies that the PluginDefinition controller replicates a Helm chart OCI artifact via the local ZOT mirror.
+// PDChartReplication verifies that the PluginDefinition controller replicates a Helm chart OCI artifact via the registry mirror.
 func PDChartReplication(ctx context.Context, adminClient client.Client, env *shared.TestEnv) {
 	pd := shared.PrepareOCIPodInfoPluginDefinition("podinfo-chart-replication", env.TestNamespace)
 
-	By("creating PluginDefinition with chart URL at ZOT mirror")
+	By("creating PluginDefinition with chart URL at registry mirror")
 	err := adminClient.Create(ctx, pd)
 	Expect(client.IgnoreAlreadyExists(err)).ToNot(HaveOccurred())
-	defer test.EventuallyDeleted(ctx, adminClient, pd)
+	DeferCleanup(func() { test.EventuallyDeleted(ctx, adminClient, pd) })
 
 	By("verifying OCIReplicationReady condition becomes True with OCIReplicationSucceeded")
 	Eventually(func(g Gomega) {
@@ -33,7 +33,7 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 		g.Expect(cond).NotTo(BeNil(), "OCIReplicationReady condition should be set")
 		g.Expect(cond.IsTrue()).To(BeTrue(), "chart replication should succeed")
 		g.Expect(cond.Reason).To(Equal(greenhousev1alpha1.OCIReplicationSucceededReason))
-	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed(), "ZOT should pull-through the podinfo chart from ghcr.io")
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed(), "registry mirror should pull-through the podinfo chart from ghcr.io")
 
 	By("verifying LastSyncedArtifact is populated")
 	Eventually(func(g Gomega) {
@@ -52,7 +52,7 @@ func PDChartReplication(ctx context.Context, adminClient client.Client, env *sha
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(pd), pd)).To(Succeed())
 		cond := pd.Status.StatusConditions.GetConditionByType(greenhousev1alpha1.HelmChartReadyCondition)
 		g.Expect(cond).NotTo(BeNil())
-		g.Expect(cond.IsTrue()).To(BeTrue(), "Flux should fetch the chart from ZOT over HTTP")
+		g.Expect(cond.IsTrue()).To(BeTrue(), "Flux should fetch the chart from the registry mirror over HTTP")
 	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 
 	By("verifying PluginDefinition is Ready")
@@ -93,7 +93,7 @@ func PDChartReplicationFailure(ctx context.Context, adminClient client.Client, e
 	By("creating PluginDefinition with non-existent chart version")
 	err := adminClient.Create(ctx, pd)
 	Expect(client.IgnoreAlreadyExists(err)).ToNot(HaveOccurred())
-	defer test.EventuallyDeleted(ctx, adminClient, pd)
+	DeferCleanup(func() { test.EventuallyDeleted(ctx, adminClient, pd) })
 
 	By("verifying OCIReplicationReady condition becomes False with OCIReplicationFailed reason")
 	Eventually(func(g Gomega) {
@@ -102,11 +102,11 @@ func PDChartReplicationFailure(ctx context.Context, adminClient client.Client, e
 		g.Expect(cond).NotTo(BeNil())
 		g.Expect(cond.IsTrue()).To(BeFalse())
 		g.Expect(cond.Reason).To(Equal(greenhousev1alpha1.OCIReplicationFailedReason))
-	}).Should(Succeed(), "ZOT pull-through should fail for a non-existent chart version")
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed(), "registry mirror pull-through should fail for a non-existent chart version")
 
 	By("verifying PluginDefinition is not Ready")
 	Eventually(func(g Gomega) {
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(pd), pd)).To(Succeed())
 		g.Expect(pd.Status.IsReadyTrue()).To(BeFalse())
-	}).Should(Succeed())
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
 }

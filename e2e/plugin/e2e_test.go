@@ -13,10 +13,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
@@ -134,25 +131,15 @@ var _ = Describe("Plugin E2E", Ordered, func() {
 	Context("OCI image replication", Ordered, func() {
 		BeforeAll(func() {
 			By("configuring mirror registry for OCI image replication tests")
-			shared.CreateMirrorConfigMap(ctx, adminClient, env.TestNamespace)
-
-			org := &greenhousev1alpha1.Organization{}
-			Expect(adminClient.Get(ctx, client.ObjectKey{Name: env.TestNamespace}, org)).To(Succeed())
-			patch := client.MergeFrom(org.DeepCopy())
-			org.Spec.ConfigMapRef = "oci-replication-config"
-			Expect(adminClient.Patch(ctx, org, patch)).To(Succeed())
+			shared.SetupOCIMirroringForOrg(ctx, adminClient, env.TestNamespace)
 		})
 
 		AfterAll(func() {
 			By("removing mirror registry configuration")
-			org := &greenhousev1alpha1.Organization{}
-			Expect(adminClient.Get(ctx, client.ObjectKey{Name: env.TestNamespace}, org)).To(Succeed())
-			patch := client.MergeFrom(org.DeepCopy())
-			org.Spec.ConfigMapRef = ""
-			Expect(adminClient.Patch(ctx, org, patch)).To(Succeed())
+			shared.TeardownOCIMirroringForOrg(ctx, adminClient, env.TestNamespace)
 		})
 
-		It("should replicate container images to ZOT mirror before HelmRelease", func() {
+		It("should replicate container images to registry mirror before HelmRelease", func() {
 			scenarios.PluginImageReplication(ctx, adminClient, remoteClient, env, remoteClusterName)
 		})
 

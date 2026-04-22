@@ -20,14 +20,14 @@ import (
 	"github.com/cloudoperators/greenhouse/pkg/lifecycle"
 )
 
-// PluginImageReplication verifies that the Plugin controller pre-replicates container images via the local ZOT mirror before applying the HelmRelease.
+// PluginImageReplication verifies that the Plugin controller pre-replicates container images via the registry mirror before applying the HelmRelease.
 func PluginImageReplication(ctx context.Context, adminClient, remoteClient client.Client, env *shared.TestEnv, remoteClusterName string) {
 	pd := shared.PrepareOCIPodInfoPluginDefinition("podinfo-image-replication", env.TestNamespace)
 
 	By("creating PluginDefinition and waiting for chart replication")
 	err := adminClient.Create(ctx, pd)
 	Expect(client.IgnoreAlreadyExists(err)).ToNot(HaveOccurred())
-	defer test.EventuallyDeleted(ctx, adminClient, pd)
+	DeferCleanup(func() { test.EventuallyDeleted(ctx, adminClient, pd) })
 
 	Eventually(func(g Gomega) {
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(pd), pd)).To(Succeed())
@@ -46,13 +46,13 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 	)
 	err = adminClient.Create(ctx, plugin)
 	Expect(client.IgnoreAlreadyExists(err)).ToNot(HaveOccurred())
-	defer test.EventuallyDeleted(ctx, adminClient, plugin)
+	DeferCleanup(func() { test.EventuallyDeleted(ctx, adminClient, plugin) })
 
 	By("verifying image replication is recorded in Plugin status with upstream refs")
 	Eventually(func(g Gomega) {
 		g.Expect(adminClient.Get(ctx, client.ObjectKeyFromObject(plugin), plugin)).To(Succeed())
 		g.Expect(plugin.Status.ImageReplication).NotTo(BeEmpty(),
-			"Plugin controller should have replicated container images via ZOT")
+			"Plugin controller should have replicated container images via the registry mirror")
 		g.Expect(plugin.Status.ImageReplication).To(ContainElement(ContainSubstring("ghcr.io/stefanprodan/podinfo")),
 			"imageReplication should record upstream ref, not the mirrored one")
 	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed())
@@ -107,32 +107,18 @@ func PluginImageReplication(ctx context.Context, adminClient, remoteClient clien
 
 // PluginImageReplicationFailure verifies that the Plugin controller sets HelmReleaseCreated=False with ImageReplicationFailed when the primaryMirror is unreachable.
 func PluginImageReplicationFailure(ctx context.Context, adminClient client.Client, env *shared.TestEnv, remoteClusterName string) {
+	DeferCleanup(func() {
+		By("restoring ConfigMap to valid primaryMirror")
+		shared.CreateMirrorConfigMap(ctx, adminClient, env.TestNamespace)
+	})
+
+	By("breaking primaryMirror in ConfigMap to simulate unreachable registry")
 	mirrorCM := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "oci-replication-config",
 			Namespace: env.TestNamespace,
 		},
 	}
-
-	DeferCleanup(func() {
-		By("restoring ConfigMap to valid primaryMirror")
-		_, err := controllerutil.CreateOrUpdate(ctx, adminClient, mirrorCM, func() error {
-			mirrorCM.Data = map[string]string{
-				"containerRegistryConfig": `primaryMirror: "registry:5000"
-insecure: true
-registryMirrors:
-  ghcr.io:
-    baseDomain: "registry:5000"
-    subPath: "greenhouse-ghcr-io-mirror"`,
-			}
-			return nil
-		})
-		if err != nil {
-			GinkgoLogr.Error(err, "failed to restore mirror ConfigMap - subsequent runs may fail")
-		}
-	})
-
-	By("breaking primaryMirror in ConfigMap to simulate unreachable registry")
 	_, err := controllerutil.CreateOrUpdate(ctx, adminClient, mirrorCM, func() error {
 		mirrorCM.Data = map[string]string{
 			"containerRegistryConfig": `primaryMirror: "broken-registry:9999"
@@ -151,7 +137,7 @@ registryMirrors:
 	By("creating PluginDefinition - registry:5000 does not match broken primaryMirror, replication not configured")
 	err = adminClient.Create(ctx, pd)
 	Expect(client.IgnoreAlreadyExists(err)).ToNot(HaveOccurred())
-	defer test.EventuallyDeleted(ctx, adminClient, pd)
+	DeferCleanup(func() { test.EventuallyDeleted(ctx, adminClient, pd) })
 
 	By("verifying OCIReplicationNotConfigured is True for the PluginDefinition")
 	Eventually(func(g Gomega) {
@@ -178,7 +164,7 @@ registryMirrors:
 	By("creating Plugin - image replication to broken-registry:9999 should fail")
 	err = adminClient.Create(ctx, plugin)
 	Expect(client.IgnoreAlreadyExists(err)).ToNot(HaveOccurred())
-	defer test.EventuallyDeleted(ctx, adminClient, plugin)
+	DeferCleanup(func() { test.EventuallyDeleted(ctx, adminClient, plugin) })
 
 	By("verifying HelmReleaseCreated is False with ImageReplicationFailed reason")
 	Eventually(func(g Gomega) {
@@ -187,5 +173,5 @@ registryMirrors:
 		g.Expect(cond).NotTo(BeNil())
 		g.Expect(cond.IsTrue()).To(BeFalse())
 		g.Expect(cond.Reason).To(Equal(greenhousev1alpha1.ImageReplicationFailedReason))
-	}).Should(Succeed(), "Plugin controller should block HelmRelease creation on image replication failure")
+	}).WithTimeout(shared.OCIReplicationTimeout).Should(Succeed(), "Plugin controller should block HelmRelease creation on image replication failure")
 }

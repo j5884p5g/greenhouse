@@ -44,7 +44,7 @@ var _ = BeforeSuite(func() {
 
 	env = env.WithOrganization(ctx, adminClient, "./testdata/organization.yaml")
 
-	shared.CreateMirrorConfigMap(ctx, adminClient, env.TestNamespace)
+	shared.SetupOCIMirroringForOrg(ctx, adminClient, env.TestNamespace)
 
 	testStartTime = time.Now().UTC()
 })
@@ -55,7 +55,7 @@ var _ = AfterSuite(func() {
 })
 
 var _ = Describe("PluginDefinition E2E", Ordered, func() {
-	It("should replicate helm chart to ZOT mirror", func() {
+	It("should replicate helm chart to registry mirror", func() {
 		scenarios.PDChartReplication(ctx, adminClient, env)
 	})
 

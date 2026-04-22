@@ -120,9 +120,11 @@ func (h *helmer) createUpdateHelmRepository(ctx context.Context) (*sourcev1.Helm
 		helmRepository.Spec.Type = flux.GetSourceRepositoryType(repositoryURL)
 		helmRepository.Spec.Interval = metav1.Duration{Duration: 24 * time.Hour}
 		helmRepository.Spec.URL = repositoryURL
+		var insecure bool
 		if mirrorCfg, cfgErr := ocimirror.GetRegistryMirrorConfig(ctx, h.k8sClient, h.namespaceName); cfgErr == nil && mirrorCfg != nil {
-			helmRepository.Spec.Insecure = mirrorCfg.Insecure
+			insecure = mirrorCfg.Insecure
 		}
+		helmRepository.Spec.Insecure = insecure
 		return controllerutil.SetOwnerReference(h.pluginDef, helmRepository, h.k8sClient.Scheme())
 	})
 	if err != nil {
