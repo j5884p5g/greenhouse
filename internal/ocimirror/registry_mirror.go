@@ -24,6 +24,7 @@ type RegistryMirrorConfig struct {
 	PrimaryMirror   string                    `yaml:"primaryMirror"`
 	RegistryMirrors map[string]RegistryMirror `yaml:"registryMirrors"`
 	SecretName      string                    `yaml:"secretName,omitempty"`
+	Insecure        bool                      `yaml:"insecure,omitempty"`
 }
 
 // RegistryMirror represents a single registry mirror configuration.

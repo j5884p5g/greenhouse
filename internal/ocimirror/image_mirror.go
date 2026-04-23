@@ -199,6 +199,9 @@ func (m *ImageMirror) triggerReplication(ctx context.Context, ref string, extraO
 		crane.WithAuth(m.auth),
 		crane.WithPlatform(&v1.Platform{OS: "linux", Architecture: "amd64"}),
 	}, extraOpts...)
+	if m.config.Insecure {
+		opts = append(opts, crane.Insecure)
+	}
 	manifest, err := m.manifestFetcher(ref, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch manifest for %s: %w", ref, err)
